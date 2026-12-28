@@ -860,5 +860,211 @@ window.addEventListener("load", () => {
   if (validCode(el.pair.value.trim())) connectMqtt();
 });
 </script>
+
+<!-- PRO-ENHANCE v2: 資料中心/設定/說明/錯誤處理（繁中/EN、真實紀錄 only） -->
+<style id="pro-style">
+.pro-wrap{max-width:1100px;margin:18px auto;padding:0 14px 90px;font-family:inherit}
+.pro-card{background:rgba(20,28,38,.72);border:1px solid rgba(148,197,190,.22);border-radius:18px;padding:18px;margin-top:14px;color:#eaf7f4;backdrop-filter:blur(8px)}
+.pro-card h2{font-size:1.15rem;margin:0 0 6px}.pro-sub{color:#9fc4bd;font-size:.88rem;margin:0 0 12px;line-height:1.6}
+.pro-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.pro-stat{background:rgba(255,255,255,.05);border:1px solid rgba(148,197,190,.16);border-radius:14px;padding:12px}
+.pro-stat b{display:block;font-size:1.45rem;line-height:1.2}.pro-stat span{color:#9fc4bd;font-size:.78rem}
+.pro-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.pro-btn{min-height:44px;padding:10px 16px;border-radius:999px;border:1px solid rgba(148,197,190,.4);background:rgba(45,212,191,.14);color:#eaf7f4;font-weight:700;cursor:pointer}
+.pro-btn:active{transform:scale(.97)}.pro-btn.danger{background:rgba(248,113,113,.16);border-color:rgba(248,113,113,.5)}
+.pro-btn[aria-pressed="true"]{background:#2dd4bf;color:#04211d}
+.pro-table{width:100%;border-collapse:collapse;font-size:.88rem}.pro-table th,.pro-table td{padding:8px 6px;border-bottom:1px solid rgba(148,197,190,.14);text-align:left;vertical-align:top}
+.pro-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.pro-del{min-width:44px;min-height:36px;border-radius:10px;border:1px solid rgba(248,113,113,.45);background:transparent;color:#fca5a5;cursor:pointer}
+.pro-canvas{width:100%;height:170px;display:block;background:rgba(255,255,255,.03);border-radius:14px}
+.pro-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.pro-set label{display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(255,255,255,.04);padding:12px;border-radius:14px;min-height:52px}
+.pro-set input[type=number]{width:84px;min-height:40px;border-radius:10px;border:1px solid rgba(148,197,190,.4);background:#0b1420;color:#eaf7f4;padding:6px 10px;font-size:1rem}
+.pro-set input[type=checkbox]{width:26px;height:26px;accent-color:#2dd4bf}
+.pro-help li{margin:8px 0;line-height:1.7}.pro-help summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center}
+.pro-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:999;max-width:min(92vw,560px);background:#12202e;color:#eaf7f4;border:1px solid rgba(45,212,191,.55);border-radius:14px;padding:12px 16px;box-shadow:0 12px 40px rgba(0,0,0,.5);display:none;line-height:1.55}
+.pro-toast.show{display:block}.pro-offline{display:none;background:#7f1d1d;color:#fff;text-align:center;padding:10px 14px;font-weight:700}
+.pro-offline.show{display:block}
+html.pro-big{font-size:118%}html.pro-contrast body{filter:contrast(1.18) saturate(1.05)}
+html.pro-reduced *,html.pro-reduced *::before,html.pro-reduced *::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}
+@media(max-width:640px){.pro-wrap{padding:0 10px 110px}.pro-btn{flex:1 1 42%}.pro-stat b{font-size:1.2rem}}
+@media print{body>*:not(.pro-wrap){display:none!important}.pro-wrap{padding:0}.pro-card{break-inside:avoid;color:#000;background:#fff;border-color:#999}.pro-btn,.pro-del{display:none!important}}
+</style>
+<div class="pro-offline" id="proOffline" role="alert"></div>
+<div class="pro-wrap" id="proWrap">
+ <section class="pro-card" aria-label="Data center">
+  <h2 id="proTitle"></h2><p class="pro-sub" id="proSub"></p>
+  <div class="pro-stats" id="proStats"></div>
+  <canvas class="pro-canvas" id="proTrend" width="1000" height="340" aria-label="trend"></canvas>
+  <div class="pro-row" role="group" aria-label="filter">
+    <button class="pro-btn" data-pro-filter="all" aria-pressed="true"></button>
+    <button class="pro-btn" data-pro-filter="real" aria-pressed="false"></button>
+    <button class="pro-btn" data-pro-filter="demo" aria-pressed="false"></button>
+  </div>
+  <div class="pro-table-wrap"><table class="pro-table"><thead><tr id="proHead"></tr></thead><tbody id="proBody"></tbody></table></div>
+  <p class="pro-sub" id="proEmpty"></p>
+  <div class="pro-row">
+    <button class="pro-btn" id="proCsv"></button><button class="pro-btn" id="proJson"></button>
+    <button class="pro-btn" id="proImportBtn"></button><input type="file" id="proImport" accept="application/json,.json" hidden>
+    <button class="pro-btn" id="proPrint"></button><button class="pro-btn danger" id="proClear"></button>
+  </div>
+ </section>
+ <section class="pro-card" aria-label="Settings">
+  <h2 id="proSetTitle"></h2><p class="pro-sub" id="proSetSub"></p>
+  <div class="pro-set">
+    <label><span id="proGoalLab"></span><input type="number" id="proGoal" min="1" max="999" step="1"></label>
+    <label><span id="proBigLab"></span><input type="checkbox" id="proBig"></label>
+    <label><span id="proContrastLab"></span><input type="checkbox" id="proContrast"></label>
+    <label><span id="proMotionLab"></span><input type="checkbox" id="proMotion"></label>
+  </div><p class="pro-sub" id="proGoalProg" style="margin-top:12px"></p>
+ </section>
+ <section class="pro-card pro-help" aria-label="Help">
+  <details open><summary id="proHelpTitle"></summary><ol id="proSteps"></ol>
+   <p class="pro-sub" id="proTrouble"></p><p class="pro-sub" id="proSafety"></p></details>
+ </section>
+</div>
+<div class="pro-toast" id="proToast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+"use strict";
+var CFG={"repo": "wico-home-rehab", "key": "wicoRecordsV1", "metric": "total", "unit": "reps", "dec": 0, "name_zh": "WICO 居家復健", "name_en": "WICO Home Rehab", "metric_zh": "總次數", "metric_en": "Total reps", "goal_zh": "每日訓練目標（次）", "goal_en": "Daily training goal (reps)", "steps_zh": ["輸入與裝置相同的配對碼並連線，確認狀態顯示裝置在線。", "選輕／重力道（以裝置回報為準），按開始訓練。", "紅外線自動計次；完成按「完成」存檔，逾時沒數據會清掉數字不假裝。", "下方資料中心看趨勢、匯出 CSV/JSON 或列印報告。"], "steps_en": ["Enter the same pairing code as the device and connect; confirm it is online.", "Pick light/heavy force (device-reported) and start.", "IR sensor counts reps; tap Finish to save. Stale data clears instead of faking values.", "Use the Data Center for trends, CSV/JSON export or a printed report."], "safety_zh": "居家訓練輔助，非醫療器材；力道由小到大，疼痛或不適立即停止。", "safety_en": "Home training aid, not a medical device. Start light; stop on pain or discomfort."};
+var $=function(id){return document.getElementById(id)};
+var lang="zh", filter="all", toastTimer=null;
+var T={
+ zh:{title:"資料中心 · 歷史 / 趨勢 / 匯出",sub:"只統計本機真實儲存的紀錄（示範會標示）；資料留在這台裝置，不上傳。",all:"全部",real:"真實",demo:"示範",
+  count:"總紀錄",week:"近 7 天",avg:"平均 "+CFG.metric_zh,best:"最佳 / 最高",latest:"最新 "+CFG.metric_zh,streak:"連續天數",
+  when:"時間",mode:"模式",val:CFG.metric_zh,del:"刪除",empty:"尚無紀錄。完成一次量測／訓練並儲存後，這裡會出現趨勢與匯出。",
+  csv:"匯出 CSV",json:"匯出 JSON 備份",imp:"匯入 JSON",print:"列印報告",clear:"清除全部",
+  confirmClear:"確定清除全部歷史紀錄？建議先匯出 JSON 備份。",confirmDel:"刪除這一筆紀錄？",
+  noData:"尚無紀錄可匯出",exported:"已匯出",imported:"匯入完成，新增 ",importBad:"匯入失敗：檔案不是有效的紀錄 JSON",
+  cleared:"已清除全部紀錄",deleted:"已刪除一筆",corrupt:"偵測到歷史資料損壞，已保留原資料並以空清單顯示；請匯出備份後清除重來。",
+  set:"設定",setSub:"設定存在本機，下次打開自動套用。",big:"大字體",contrast:"高對比",motion:"減少動效",
+  goalProg:function(done,goal){return "今日進度："+done+" / "+goal+"（"+Math.min(100,Math.round(done/Math.max(1,goal)*100))+"%）"},
+  help:"使用說明",trouble:"連不上？檢查：①配對碼與裝置完全相同 ②裝置已開機並連上 Wi-Fi ③手機有網路（MQTT 需連外）④重新整理頁面再連一次。沒數據時畫面顯示等待是正常的，不會用假數字充數。",
+  offline:"目前離線：MQTT 與雲端功能暫停，本機紀錄與匯出仍可用。",online:"網路已恢復。",
+  err:"頁面發生錯誤，已攔截不中斷操作；若持續發生請重新整理。",demoTag:"示範",realTag:"真實",trend:"近 14 筆趨勢"},
+ en:{title:"Data Center · History / Trend / Export",sub:"Only records actually saved on this device (demo is labeled). Data stays local, never uploaded.",all:"All",real:"Real",demo:"Demo",
+  count:"Records",week:"Last 7 days",avg:"Avg "+CFG.metric_en,best:"Best / max",latest:"Latest "+CFG.metric_en,streak:"Day streak",
+  when:"Time",mode:"Mode",val:CFG.metric_en,del:"Delete",empty:"No records yet. Finish and save a session; trend and export will appear here.",
+  csv:"Export CSV",json:"Export JSON backup",imp:"Import JSON",print:"Print report",clear:"Clear all",
+  confirmClear:"Clear all history? Export a JSON backup first is recommended.",confirmDel:"Delete this record?",
+  noData:"No records to export",exported:"Exported",imported:"Import done, added ",importBad:"Import failed: not a valid records JSON file",
+  cleared:"All records cleared",deleted:"Record deleted",corrupt:"History data looks corrupted; original kept, showing empty list. Export a backup, then clear.",
+  set:"Settings",setSub:"Saved on this device and applied next visit.",big:"Large text",contrast:"High contrast",motion:"Reduce motion",
+  goalProg:function(done,goal){return "Today: "+done+" / "+goal+" ("+Math.min(100,Math.round(done/Math.max(1,goal)*100))+"%)"},
+  help:"How to use",trouble:"Cannot connect? Check: 1) pairing code matches the device exactly 2) device powered and on Wi-Fi 3) phone has internet (MQTT needs it) 4) refresh and reconnect. A waiting state with no data is correct — no fake numbers.",
+  offline:"Offline: MQTT/cloud paused; local records and export still work.",online:"Back online.",
+  err:"A page error was caught without interrupting you; refresh if it persists.",demoTag:"Demo",realTag:"Real",trend:"Last 14 trend"}
+};
+function t(){return T[lang]}
+function toast(msg){var el=$("proToast");el.textContent=msg;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(function(){el.classList.remove("show")},4200)}
+function tsOf(r){var v=r.ts!=null?r.ts:(r.at!=null?r.at:r.time);var n=typeof v==="number"?v:Date.parse(v);return isFinite(n)?n:0}
+function isDemo(r){return !!(r.isDemo||r.demo||r.mode==="demo")}
+function metricOf(r){var n=Number(r[CFG.metric]);return isFinite(n)?n:0}
+function loadRaw(){try{var raw=localStorage.getItem(CFG.key);if(!raw)return[];var a=JSON.parse(raw);if(!Array.isArray(a))throw new Error("bad");return a.filter(function(r){return r&&typeof r==="object"&&tsOf(r)>0})}
+ catch(e){try{if(!localStorage.getItem(CFG.key+"-corrupt-backup"))localStorage.setItem(CFG.key+"-corrupt-backup",localStorage.getItem(CFG.key)||"")}catch(_){} setTimeout(function(){toast(t().corrupt)},600);return[]}}
+function saveAll(a){try{localStorage.setItem(CFG.key,JSON.stringify(a.slice(0,500)))}catch(e){toast(t().err)}}
+function filtered(a){return a.filter(function(r){return filter==="all"||(filter==="demo")===isDemo(r)})}
+function fmt(n){return Number(n).toFixed(CFG.dec)}
+function streak(a){var days={};a.forEach(function(r){if(!isDemo(r))days[new Date(tsOf(r)).toDateString()]=1});var s=0,d=new Date();
+ if(!days[d.toDateString()])d.setDate(d.getDate()-1);while(days[d.toDateString()]){s++;d.setDate(d.getDate()-1)}return s}
+function render(){
+ var all=loadRaw().sort(function(a,b){return tsOf(b)-tsOf(a)}), rows=filtered(all), real=all.filter(function(r){return !isDemo(r)});
+ var week=all.filter(function(r){return Date.now()-tsOf(r)<7*864e5}).length;
+ var vals=real.map(metricOf), avg=vals.length?vals.reduce(function(s,v){return s+v},0)/vals.length:0;
+ var stats=[[t().count,all.length],[t().week,week],[t().avg,vals.length?fmt(avg)+" "+CFG.unit:"—"],
+  [t().best,vals.length?fmt(Math.max.apply(null,vals))+" "+CFG.unit:"—"],
+  [t().latest,real.length?fmt(metricOf(real[0]))+" "+CFG.unit:"—"],[t().streak,streak(all)]];
+ $("proStats").innerHTML=stats.map(function(s){return '<div class="pro-stat"><b>'+s[1]+'</b><span>'+s[0]+'</span></div>'}).join("");
+ $("proHead").innerHTML="<th>"+t().when+"</th><th>"+t().mode+"</th><th>"+t().val+"</th><th></th>";
+ $("proBody").innerHTML=rows.slice(0,20).map(function(r){
+   var idx=all.indexOf(r);
+   return "<tr><td>"+new Date(tsOf(r)).toLocaleString(lang==="zh"?"zh-TW":"en-US")+"</td><td>"+(isDemo(r)?t().demoTag:t().realTag)+"</td><td><b>"+fmt(metricOf(r))+" "+CFG.unit+"</b></td>"+
+   '<td><button class="pro-del" data-del="'+idx+'" aria-label="'+t().del+'">✕</button></td></tr>'}).join("");
+ $("proEmpty").textContent=rows.length?"":t().empty;
+ Array.prototype.forEach.call(document.querySelectorAll("[data-del]"),function(b){b.onclick=function(){
+   if(!confirm(t().confirmDel))return;var a=loadRaw().sort(function(x,y){return tsOf(y)-tsOf(x)});a.splice(Number(b.dataset.del),1);saveAll(a);toast(t().deleted);render();}});
+ drawTrend(rows.slice(0,14).reverse());
+ var goal=Number($("proGoal").value)||1, today=new Date().toDateString();
+ var done=real.filter(function(r){return new Date(tsOf(r)).toDateString()===today}).length;
+ if(CFG.metric!=="freq")done=real.filter(function(r){return new Date(tsOf(r)).toDateString()===today}).reduce(function(s,r){return s+metricOf(r)},0);
+ $("proGoalProg").textContent=t().goalProg(done,goal);
+}
+function drawTrend(data){
+ var c=$("proTrend"),ctx=c.getContext("2d"),W=c.width,H=c.height;ctx.clearRect(0,0,W,H);
+ ctx.fillStyle="#9fc4bd";ctx.font="26px sans-serif";ctx.fillText(t().trend,24,38);
+ if(!data.length){ctx.fillText("—",24,90);return}
+ var max=Math.max.apply(null,data.map(metricOf).concat([1])),pad=56,bw=(W-pad*2)/data.length;
+ data.forEach(function(r,i){var h=(metricOf(r)/max)*(H-130),x=pad+i*bw+bw*.18,y=H-52-h;
+  ctx.fillStyle=isDemo(r)?"#f59e0b":"#2dd4bf";ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(x,y,bw*.64,h,10);else ctx.rect(x,y,bw*.64,h);ctx.fill();
+  ctx.fillStyle="#eaf7f4";ctx.font="700 24px sans-serif";ctx.textAlign="center";
+  ctx.fillText(fmt(metricOf(r)),x+bw*.32,y-10);
+  var d=new Date(tsOf(r));ctx.fillStyle="#9fc4bd";ctx.font="22px sans-serif";
+  ctx.fillText((d.getMonth()+1)+"/"+d.getDate(),x+bw*.32,H-16);ctx.textAlign="left";});
+}
+function download(name,content,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type:type}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},800)}
+function esc(v){return '"'+String(v==null?"":v).replace(/"/g,'""')+'"'}
+function applyLang(l){lang=l==="en"?"en":"zh";
+ $("proTitle").textContent=(lang==="zh"?CFG.name_zh:CFG.name_en)+" · "+t().title;$("proSub").textContent=t().sub;
+ document.querySelectorAll("[data-pro-filter]").forEach(function(b){b.textContent=t()[b.dataset.proFilter]});
+ $("proCsv").textContent=t().csv;$("proJson").textContent=t().json;$("proImportBtn").textContent=t().imp;
+ $("proPrint").textContent=t().print;$("proClear").textContent=t().clear;
+ $("proSetTitle").textContent=t().set;$("proSetSub").textContent=t().setSub;
+ $("proGoalLab").textContent=lang==="zh"?CFG.goal_zh:CFG.goal_en;
+ $("proBigLab").textContent=t().big;$("proContrastLab").textContent=t().contrast;$("proMotionLab").textContent=t().motion;
+ $("proHelpTitle").textContent=t().help;
+ $("proSteps").innerHTML=(lang==="zh"?CFG.steps_zh:CFG.steps_en).map(function(s){return "<li>"+s+"</li>"}).join("");
+ $("proTrouble").textContent=t().trouble;$("proSafety").textContent=lang==="zh"?CFG.safety_zh:CFG.safety_en;
+ $("proOffline").textContent=t().offline;render();}
+document.querySelectorAll("[data-pro-filter]").forEach(function(b){b.onclick=function(){filter=b.dataset.proFilter;
+ document.querySelectorAll("[data-pro-filter]").forEach(function(x){x.setAttribute("aria-pressed",x===b?"true":"false")});render();}});
+$("proCsv").onclick=function(){var a=filtered(loadRaw());if(!a.length)return toast(t().noData);
+ var keys={};a.forEach(function(r){Object.keys(r).forEach(function(k){keys[k]=1})});keys=Object.keys(keys);
+ download(CFG.repo+"-records.csv","\uFEFF"+keys.join(",")+"\n"+a.map(function(r){return keys.map(function(k){return esc(r[k])}).join(",")}).join("\n"),"text/csv;charset=utf-8");toast(t().exported)};
+$("proJson").onclick=function(){var a=loadRaw();if(!a.length)return toast(t().noData);
+ download(CFG.repo+"-backup.json",JSON.stringify({app:CFG.repo,exportedAt:new Date().toISOString(),records:a},null,2),"application/json");toast(t().exported)};
+$("proImportBtn").onclick=function(){$("proImport").click()};
+$("proImport").onchange=function(){var f=this.files[0];if(!f)return;var rd=new FileReader();
+ rd.onload=function(){try{var d=JSON.parse(rd.result),inc=Array.isArray(d)?d:d.records;
+   if(!Array.isArray(inc))throw new Error("bad");
+   inc=inc.filter(function(r){return r&&typeof r==="object"&&tsOf(r)>0});
+   var cur=loadRaw(),seen={},added=0;
+   cur.forEach(function(r){seen[tsOf(r)+"|"+metricOf(r)]=1});
+   inc.forEach(function(r){var k=tsOf(r)+"|"+metricOf(r);if(!seen[k]){cur.push(r);seen[k]=1;added++}});
+   saveAll(cur.sort(function(a,b){return tsOf(b)-tsOf(a)}));toast(t().imported+added);render();
+  }catch(e){toast(t().importBad)}};rd.readAsText(f);this.value="";};
+$("proPrint").onclick=function(){window.print()};
+$("proClear").onclick=function(){if(!loadRaw().length)return toast(t().noData);
+ if(confirm(t().confirmClear)){try{localStorage.removeItem(CFG.key)}catch(e){}toast(t().cleared);render();}};
+/* 設定持久化 */
+var SETKEY=CFG.repo+"-pro-settings",settings={goal:CFG.metric==="freq"?2:30,big:false,contrast:false,motion:false};
+try{Object.assign(settings,JSON.parse(localStorage.getItem(SETKEY)||"{}"))}catch(e){}
+function applySettings(){$("proGoal").value=settings.goal;$("proBig").checked=!!settings.big;
+ $("proContrast").checked=!!settings.contrast;$("proMotion").checked=!!settings.motion;
+ document.documentElement.classList.toggle("pro-big",!!settings.big);
+ document.documentElement.classList.toggle("pro-contrast",!!settings.contrast);
+ document.documentElement.classList.toggle("pro-reduced",!!settings.motion);
+ try{localStorage.setItem(SETKEY,JSON.stringify(settings))}catch(e){}}
+$("proGoal").onchange=function(){settings.goal=Math.min(999,Math.max(1,Number(this.value)||1));applySettings();render()};
+$("proBig").onchange=function(){settings.big=this.checked;applySettings()};
+$("proContrast").onchange=function(){settings.contrast=this.checked;applySettings()};
+$("proMotion").onchange=function(){settings.motion=this.checked;applySettings()};
+/* 錯誤/離線處理：攔截不中斷 */
+window.addEventListener("error",function(){toast(t().err)});
+window.addEventListener("unhandledrejection",function(){toast(t().err)});
+function net(){var off=!navigator.onLine;$("proOffline").classList.toggle("show",off);if(!off&&net.wasOff)toast(t().online);net.wasOff=off}
+window.addEventListener("online",net);window.addEventListener("offline",net);
+window.addEventListener("storage",function(e){if(e.key===CFG.key)render()});
+setInterval(render,4000);
+/* 語言同步：跟隨頁面 中/EN */
+function detectLang(){var h=(document.documentElement.lang||"").toLowerCase();return h.indexOf("en")===0?"en":"zh"}
+["langZh","langEn"].forEach(function(id){var b=$(id);if(b)b.addEventListener("click",function(){setTimeout(function(){applyLang(id==="langEn"?"en":"zh")},30)})});
+new MutationObserver(function(){var l=detectLang();if(l!==lang)applyLang(l)}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+applySettings();applyLang(detectLang());net();
+})();
+</script>
+<!-- /PRO-ENHANCE v2 -->
+
 </body>
 </html>
