@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07141c">
+<meta name="description" content="WICO 雲端居家復健：ESP32 伺服馬達力道控制與紅外線計次（整合版）">
+<title>WICO 雲端居家復健</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js" defer></script>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#07141c;--bg2:#0a1f2a;--panel:rgba(16,42,54,.72);--panel2:rgba(22,56,70,.55);
+  --ink:#eaf7f4;--muted:#93b3ad;--line:rgba(94,234,212,.16);
+  --teal:#2dd4bf;--teal2:#0ea5a4;--cyan:#22d3ee;--violet:#a78bfa;--violet2:#7c3aed;
+  --amber:#fbbf24;--danger:#fb7185;--ok:#34d399;
+  --shadow:0 18px 48px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);
+  --r:18px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;color:var(--ink);
+  font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,Arial,sans-serif;
+  background:
+    radial-gradient(720px 420px at 12% -6%,rgba(45,212,191,.20),transparent 60%),
+    radial-gradient(640px 420px at 96% 4%,rgba(124,58,237,.18),transparent 60%),
+    radial-gradient(560px 380px at 50% 108%,rgba(34,211,238,.12),transparent 60%),
+    linear-gradient(180deg,var(--bg),var(--bg2) 55%,#061018);
+  background-attachment:fixed}
+button,input{font:inherit}button{border:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:not-allowed;opacity:.38;filter:saturate(.4)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.app{width:100%;max-width:1020px;margin:0 auto;padding:20px 16px 40px}
+
+/* ---------- 進場動效 ---------- */
+@keyframes rise{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:none}}
+.rise{animation:rise .65s cubic-bezier(.22,1,.36,1) both;animation-delay:var(--d,0s)}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.001s!important;transition-duration:.001s!important}}
+
+/* ---------- 語言切換 ---------- */
+.lang-toggle{position:fixed;top:14px;right:14px;z-index:30;display:flex;padding:3px;gap:2px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(8,26,34,.82);backdrop-filter:blur(12px);box-shadow:var(--shadow)}
+.lang-toggle button{padding:7px 15px;border-radius:999px;background:transparent;color:var(--muted);font-weight:800;transition:.25s}
+.lang-toggle button.active{background:linear-gradient(135deg,var(--teal2),var(--teal));color:#04211d;box-shadow:0 4px 16px rgba(45,212,191,.45)}
+
+/* ---------- Hero ---------- */
+.hero{display:flex;align-items:center;gap:16px;padding:20px 96px 6px 2px}
+.app-icon{width:66px;height:66px;flex:0 0 auto;filter:drop-shadow(0 10px 26px rgba(45,212,191,.45))}
+.competition{margin:0 0 5px;color:var(--teal);font-size:.74rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+h1{margin:0;font-size:clamp(1.65rem,7vw,2.6rem);line-height:1.08;letter-spacing:.01em;
+  background:linear-gradient(92deg,#fff 20%,#99f6e4 55%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{margin:0 0 14px;font-size:1rem;letter-spacing:.02em}
+.credit{margin:7px 0 0;color:var(--muted);font-size:.86rem}
+.credit .chip{display:inline-block;padding:2px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:#b9e8df;font-weight:700}
+
+/* ---------- 狀態橫幅 ---------- */
+.banner{display:flex;align-items:center;gap:10px;margin-top:16px;padding:13px 16px;border-radius:14px;
+  border:1px solid rgba(251,191,36,.35);background:linear-gradient(90deg,rgba(251,191,36,.13),rgba(251,191,36,.04));
+  color:#fde68a;font-weight:700;font-size:.92rem;line-height:1.5;transition:.4s}
+.banner.demo{border-color:rgba(251,113,133,.4);background:linear-gradient(90deg,rgba(251,113,133,.14),rgba(251,113,133,.04));color:#fecdd3}
+.banner.ok{border-color:rgba(52,211,153,.4);background:linear-gradient(90deg,rgba(52,211,153,.14),rgba(52,211,153,.04));color:#a7f3d0}
+.banner-dot{position:relative;flex:0 0 auto;width:11px;height:11px;border-radius:50%;background:var(--amber)}
+.banner.ok .banner-dot{background:var(--ok)} .banner.demo .banner-dot{background:var(--danger)}
+.banner-dot::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid currentColor;opacity:.55;animation:ping 1.8s ease-out infinite}
+.banner{color:#fde68a}.banner.ok{color:#a7f3d0}.banner.demo{color:#fecdd3}
+@keyframes ping{0%{transform:scale(.45);opacity:.7}80%,100%{transform:scale(1.25);opacity:0}}
+
+/* ---------- 版面 / 卡片 ---------- */
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch;margin-top:16px}
+.panel{position:relative;padding:20px;border:1px solid var(--line);border-radius:var(--r);
+  background:linear-gradient(160deg,var(--panel),rgba(10,30,40,.72));backdrop-filter:blur(14px);box-shadow:var(--shadow);overflow:hidden}
+.panel::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,rgba(94,234,212,.55),transparent)}
+.panel.wide{grid-column:1/-1}
+.label,.metric-label{color:var(--muted);font-size:.84rem;font-weight:700;letter-spacing:.04em}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.row h2{margin-bottom:0}
+
+/* ---------- 計時器 ---------- */
+#timerDisplay{display:block;margin:6px 0 18px;font-size:clamp(3rem,15vw,5.1rem);line-height:1;font-weight:800;
+  font-variant-numeric:tabular-nums;letter-spacing:.01em;
+  background:linear-gradient(180deg,#fff,#8be9db);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 6px 22px rgba(45,212,191,.28));transition:filter .4s}
+body.running #timerDisplay{filter:drop-shadow(0 6px 30px rgba(45,212,191,.65))}
+body.running .session-panel{border-color:rgba(45,212,191,.55);box-shadow:0 0 0 1px rgba(45,212,191,.25),0 18px 48px rgba(0,0,0,.45),0 0 42px rgba(45,212,191,.18)}
+.actions,.force-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.primary,.secondary,.small{min-height:54px;border-radius:13px;font-weight:900;transition:transform .15s,box-shadow .25s,filter .25s}
+.primary{background:linear-gradient(135deg,var(--teal2),var(--teal));color:#03211c;box-shadow:0 10px 26px rgba(45,212,191,.35)}
+.secondary{background:linear-gradient(135deg,#164e63,#0e7490);color:#e0f7ff;border:1px solid rgba(34,211,238,.35)}
+.primary:not(:disabled):hover,.secondary:not(:disabled):hover{transform:translateY(-2px);filter:brightness(1.08)}
+.primary:not(:disabled):active,.secondary:not(:disabled):active{transform:scale(.97)}
+.small{min-height:42px;padding:0 16px;background:linear-gradient(135deg,var(--teal2),var(--teal));color:#03211c}
+.small.ghost{background:rgba(45,212,191,.08);color:#99f6e4;border:1px solid var(--line)}
+.small.danger{background:rgba(251,113,133,.08);color:#fda4af;border:1px solid rgba(251,113,133,.35)}
+.small:not(:disabled):hover{transform:translateY(-1px);filter:brightness(1.12)}
+.small:not(:disabled):active{transform:scale(.96)}
+
+/* ---------- 力道 + 伺服儀表 ---------- */
+.gauge-wrap{display:flex;align-items:center;gap:14px;margin:2px 0 14px}
+.gauge{width:118px;flex:0 0 auto;filter:drop-shadow(0 6px 18px rgba(0,0,0,.4))}
+#servoNeedle{transform-origin:60px 62px;transform:rotate(-46deg);transition:transform .7s cubic-bezier(.34,1.56,.64,1)}
+.gauge-read{font-size:1.5rem;font-weight:900;font-variant-numeric:tabular-nums}
+.gauge-sub{color:var(--muted);font-size:.82rem;margin-top:2px;line-height:1.5}
+.force{position:relative;display:grid;gap:4px;align-content:center;min-height:98px;padding:15px;border-radius:15px;
+  color:#fff;text-align:left;overflow:hidden;transition:transform .2s,box-shadow .3s,filter .3s}
+.force::after{content:"";position:absolute;inset:0;background:radial-gradient(180px 90px at 18% 0%,rgba(255,255,255,.35),transparent 60%);pointer-events:none}
+.force span{font-size:1.2rem;font-weight:900}.force small{color:rgba(255,255,255,.88)}
+.force.light{background:linear-gradient(140deg,#0d9488,#14b8a6 55%,#2dd4bf)}
+.force.heavy{background:linear-gradient(140deg,#6d28d9,#7c3aed 55%,#a78bfa)}
+.force:not(:disabled):hover{transform:translateY(-2px)}
+.force:not(:disabled):active{transform:scale(.97)}
+.force.selected{box-shadow:0 0 0 3px rgba(251,191,36,.85),0 14px 34px rgba(0,0,0,.45);transform:translateY(-2px) scale(1.015)}
+.force .check{position:absolute;top:10px;right:10px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;
+  background:var(--amber);color:#451a03;font-size:.8rem;font-weight:900;opacity:0;transform:scale(.4) rotate(-40deg);transition:.35s cubic-bezier(.34,1.56,.64,1)}
+.force.selected .check{opacity:1;transform:none}
+
+/* ---------- 指標卡 ---------- */
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;grid-column:1/-1}
+.metric{position:relative;min-height:122px;padding:17px;border:1px solid var(--line);border-radius:var(--r);
+  background:linear-gradient(160deg,var(--panel),rgba(10,30,40,.72));backdrop-filter:blur(14px);box-shadow:var(--shadow);overflow:hidden}
+.metric::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,var(--teal),transparent)}
+.metric.heavy-m::before{background:linear-gradient(180deg,var(--violet),transparent)}
+.metric.total-m::before{background:linear-gradient(180deg,var(--cyan),transparent)}
+.metric.mode-m::before{background:linear-gradient(180deg,var(--amber),transparent)}
+.metric .ico{float:right;width:26px;height:26px;opacity:.85}
+.metric strong{display:block;margin:11px 0 5px;font-size:clamp(1.6rem,6vw,2.5rem);line-height:1;font-weight:900;font-variant-numeric:tabular-nums}
+.metric small{color:var(--muted)}
+@keyframes pop{0%{transform:scale(1)}35%{transform:scale(1.22);color:var(--teal)}100%{transform:scale(1)}}
+.metric strong.pop{animation:pop .45s cubic-bezier(.34,1.56,.64,1)}
+@keyframes cardFlash{0%{box-shadow:0 0 0 2px rgba(45,212,191,.8),0 0 34px rgba(45,212,191,.45)}100%{box-shadow:var(--shadow)}}
+.metric.flash{animation:cardFlash .6s ease-out}
+.float-plus{position:absolute;right:16px;top:38px;color:var(--teal);font-weight:900;pointer-events:none;animation:floatUp .9s ease-out forwards}
+@keyframes floatUp{from{opacity:0;transform:translateY(8px)}25%{opacity:1}to{opacity:0;transform:translateY(-26px)}}
+
+/* ---------- 目標環 + 趨勢圖 ---------- */
+.goal-flex{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.ring-box{position:relative;width:168px;height:168px;flex:0 0 auto;margin:0 auto}
+.ring-box svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring-track{fill:none;stroke:rgba(148,197,190,.16);stroke-width:13}
+#goalRing{fill:none;stroke:url(#ringGrad);stroke-width:13;stroke-linecap:round;
+  stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset .8s cubic-bezier(.22,1,.36,1);
+  filter:drop-shadow(0 0 10px rgba(45,212,191,.55))}
+.ring-center{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:2px}
+.ring-pct{font-size:2rem;font-weight:900;font-variant-numeric:tabular-nums}
+.ring-sub{color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+.ring-box.done{animation:ringDone 1s ease-in-out infinite alternate}
+@keyframes ringDone{from{filter:drop-shadow(0 0 4px rgba(251,191,36,.4))}to{filter:drop-shadow(0 0 22px rgba(251,191,36,.85))}}
+.goal-ctl{display:flex;align-items:center;gap:10px;margin-top:12px;justify-content:center}
+.goal-ctl button{width:38px;height:38px;border-radius:50%;background:rgba(45,212,191,.1);color:#99f6e4;
+  border:1px solid var(--line);font-size:1.15rem;font-weight:900;transition:.2s}
+.goal-ctl button:hover{background:rgba(45,212,191,.22)} .goal-ctl button:active{transform:scale(.92)}
+.goal-ctl .goal-val{min-width:86px;text-align:center;font-weight:800;font-variant-numeric:tabular-nums}
+.trend-box{flex:1 1 340px;min-width:min(100%,300px)}
+.trend-box svg{width:100%;height:auto;display:block}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:.82rem;font-weight:700;margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+@keyframes barGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.bar{transform-origin:bottom;transform-box:fill-box;animation:barGrow .7s cubic-bezier(.22,1,.36,1) both}
+.chart-empty{color:var(--muted);padding:34px 8px;text-align:center;border:1px dashed var(--line);border-radius:14px;line-height:1.7}
+
+/* ---------- 統計列 ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
+.stat{padding:13px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);text-align:center}
+.stat b{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:.78rem;font-weight:700}
+
+/* ---------- MQTT ---------- */
+label{display:grid;gap:7px;margin-top:14px;color:var(--muted);font-size:.86rem;font-weight:800}
+input{width:100%;min-height:48px;padding:10px 13px;border:1px solid var(--line);border-radius:12px;
+  background:rgba(4,18,24,.65);color:var(--ink);transition:border-color .25s,box-shadow .25s}
+input:focus{border-color:rgba(45,212,191,.6);box-shadow:0 0 0 3px rgba(45,212,191,.16);outline:none}
+.topic{margin:11px 0 0;color:var(--muted);font-size:.83rem;overflow-wrap:anywhere;line-height:1.6}
+code{color:#99f6e4;font-family:Consolas,ui-monospace,monospace;background:rgba(45,212,191,.08);padding:1px 7px;border-radius:6px}
+.status-dot{position:relative;display:inline-block;width:11px;height:11px;border-radius:50%;background:#475569;margin-right:8px;vertical-align:middle}
+.status-dot.on{background:var(--ok);box-shadow:0 0 12px rgba(52,211,153,.9)}
+.status-dot.wait{background:var(--amber);box-shadow:0 0 12px rgba(251,191,36,.8)}
+.status-dot.on::after,.status-dot.wait::after{content:"";position:absolute;inset:-5px;border-radius:50%;
+  border:2px solid currentColor;animation:ping 1.6s ease-out infinite}
+.status-dot.on{color:var(--ok)} .status-dot.wait{color:var(--amber)}
+
+/* ---------- 紀錄表 ---------- */
+.table-wrap{overflow-x:auto;margin-top:14px;border:1px solid var(--line);border-radius:14px;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:.9rem;min-width:520px}
+th,td{padding:11px 12px;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+thead th{color:var(--muted);font-size:.78rem;letter-spacing:.06em;background:rgba(45,212,191,.07);border-bottom:1px solid var(--line)}
+tbody tr{border-bottom:1px solid rgba(94,234,212,.08);transition:background .2s}
+tbody tr:last-child{border-bottom:0}
+tbody tr:hover{background:rgba(45,212,191,.06)}
+td.total-cell{font-weight:900;color:#99f6e4}
+.mini-bar{display:inline-block;vertical-align:middle;width:64px;height:7px;border-radius:99px;background:rgba(148,197,190,.16);overflow:hidden;margin-left:9px}
+.mini-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--teal2),var(--cyan));transition:width .7s cubic-bezier(.22,1,.36,1)}
+.empty{color:var(--muted);margin:14px 2px 2px;line-height:1.7}
+.mode-tag{display:inline-block;padding:3px 10px;border-radius:999px;background:rgba(52,211,153,.14);color:#6ee7b7;font-size:.78rem;font-weight:800;border:1px solid rgba(52,211,153,.3)}
+.mode-tag.demo{background:rgba(251,113,133,.12);color:#fda4af;border-color:rgba(251,113,133,.32)}
+
+/* ---------- 完成鼓勵 ---------- */
+.encouragement{position:relative;display:flex;align-items:center;gap:15px;margin-top:16px;padding:18px;border-radius:var(--r);
+  border:1px solid rgba(251,191,36,.4);background:linear-gradient(120deg,rgba(251,191,36,.16),rgba(45,212,191,.1));overflow:hidden}
+.encouragement[hidden]{display:none}
+.encouragement:not([hidden]){animation:rise .55s cubic-bezier(.22,1,.36,1) both}
+.badge{width:60px;height:60px;flex:0 0 60px;border-radius:50%;display:grid;place-items:center;color:#451a03;
+  font-size:1.45rem;font-weight:900;background:radial-gradient(circle at 32% 28%,#fde68a,var(--amber) 62%,#d97706);
+  box-shadow:0 10px 28px rgba(251,191,36,.45);animation:badgeBob 1.6s ease-in-out infinite alternate}
+@keyframes badgeBob{from{transform:translateY(0) rotate(-3deg)}to{transform:translateY(-5px) rotate(3deg)}}
+.encouragement h2{margin-bottom:4px;color:#fde68a}.encouragement p{margin:0;color:#f5e3b3;line-height:1.6}
+
+/* ---------- 手機底部操作列 ---------- */
+.dock{display:none}
+@media(max-width:820px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+  .app{padding:14px 12px 108px}
+  .grid{grid-template-columns:1fr;gap:13px}
+  .hero{padding:14px 84px 2px 0;gap:12px}
+  .app-icon{width:54px;height:54px}
+  .panel{padding:17px}
+  .metric{min-height:108px;padding:15px}
+  .gauge{width:100px}
+  .dock{display:grid;grid-template-columns:1fr 1fr;gap:10px;position:fixed;left:12px;right:12px;
+    bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;padding:10px;border-radius:18px;
+    border:1px solid var(--line);background:rgba(7,24,32,.88);backdrop-filter:blur(16px);box-shadow:var(--shadow)}
+  .dock button{min-height:54px;border-radius:13px;font-weight:900;font-size:1.02rem}
+}
+@media(max-width:380px){
+  .metrics{gap:10px}.metric strong{font-size:1.5rem}
+  .force{min-height:90px;padding:12px}.force span{font-size:1.05rem}
+  .lang-toggle button{padding:6px 11px}
+}
+</style>
+</head>
+<body>
+<div class="lang-toggle" role="group" aria-label="Language">
+  <button id="langZh" class="active" type="button">中</button>
+  <button id="langEn" type="button">EN</button>
+</div>
+
+<main class="app">
+  <header class="hero rise">
+    <svg class="app-icon" viewBox="0 0 512 512" role="img" aria-label="WICO">
+      <defs><linearGradient id="icoG" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#0d9488"/><stop offset="1" stop-color="#155e75"/></linearGradient></defs>
+      <rect width="512" height="512" rx="104" fill="url(#icoG)"/>
+      <path d="M145 197c16-43 57-73 105-73 51 0 95 34 109 80 39 6 69 40 69 81 0 46-37 83-83 83H163c-48 0-87-39-87-87 0-43 30-78 69-84Z" fill="#e6fffb"/>
+      <path d="M160 291h52l29-71 50 139 31-68h54" fill="none" stroke="#f59e0b" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="256" y="104" text-anchor="middle" font-family="Arial" font-size="54" font-weight="900" fill="#fff">WICO</text>
+    </svg>
+    <div>
+      <p class="competition">WICO World Invention Creativity Olympic</p>
+      <h1 data-i18n="title">雲端居家復健系統</h1>
+      <p class="credit"><span class="chip" data-i18n="credit">整合版</span></p>
+    </div>
+  </header>
+
+  <div id="modeBanner" class="banner rise" style="--d:.06s" role="status" aria-live="polite">
+    <span class="banner-dot" aria-hidden="true"></span><span id="bannerText"></span>
+  </div>
+
+  <div class="grid">
+    <section class="panel session-panel rise" style="--d:.1s" aria-label="Session">
+      <span class="label" data-i18n="opTime">訓練時間</span>
+      <strong id="timerDisplay">00:00.0</strong>
+      <div class="actions">
+        <button class="primary" id="startButton" type="button" data-i18n="start">開始</button>
+        <button class="secondary" id="finishButton" type="button" data-i18n="finish">完成</button>
+      </div>
+    </section>
+
+    <section class="panel rise" style="--d:.16s" aria-label="Force">
+      <h2 data-i18n="forceTitle">伺服馬達力道設定</h2>
+      <div class="gauge-wrap">
+        <svg class="gauge" viewBox="0 0 120 78" role="img" aria-label="Servo angle">
+          <path d="M14 66 A50 50 0 0 1 106 66" fill="none" stroke="rgba(148,197,190,.22)" stroke-width="9" stroke-linecap="round"/>
+          <path d="M14 66 A50 50 0 0 1 60 16" fill="none" stroke="#2dd4bf" stroke-width="9" stroke-linecap="round" opacity=".85"/>
+          <path d="M84 26 A50 50 0 0 1 106 66" fill="none" stroke="#a78bfa" stroke-width="9" stroke-linecap="round" opacity=".85"/>
+          <g id="servoNeedle"><line x1="60" y1="62" x2="60" y2="24" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/></g>
+          <circle cx="60" cy="62" r="7" fill="#fbbf24"/>
+          <text x="14" y="78" font-size="10" fill="#93b3ad" text-anchor="middle">10°</text>
+          <text x="106" y="78" font-size="10" fill="#93b3ad" text-anchor="middle">40°</text>
+        </svg>
+        <div>
+          <div class="gauge-read" id="gaugeRead">—</div>
+          <div class="gauge-sub" data-i18n="gaugeSub">伺服角度（GPIO17），以裝置回報力道為準</div>
+        </div>
+      </div>
+      <div class="force-grid">
+        <button class="force light" id="lightButton" type="button">
+          <span class="check" aria-hidden="true">✓</span>
+          <span data-i18n="lightForce">輕力道</span>
+          <small data-i18n="lightSub">GPIO17 伺服馬達 10°</small>
+        </button>
+        <button class="force heavy" id="heavyButton" type="button">
+          <span class="check" aria-hidden="true">✓</span>
+          <span data-i18n="heavyForce">重力道</span>
+          <small data-i18n="heavySub">GPIO17 伺服馬達 40°</small>
+        </button>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="Counts">
+      <article class="metric rise" style="--d:.2s">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"><path d="M4 14c3-6 13-6 16 0"/><path d="M12 14l4-5"/></svg>
+        <span class="metric-label" data-i18n="lightCount">輕力道次數</span>
+        <strong id="lightCount">—</strong>
+        <small data-i18n="reps">次</small>
+      </article>
+      <article class="metric heavy-m rise" style="--d:.24s">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round"><path d="M6 8v8M18 8v8M3 10v4M21 10v4M6 12h12"/></svg>
+        <span class="metric-label" data-i18n="heavyCount">重力道次數</span>
+        <strong id="heavyCount">—</strong>
+        <small data-i18n="reps">次</small>
+      </article>
+      <article class="metric total-m rise" style="--d:.28s">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
+        <span class="metric-label" data-i18n="totalCount">紅外線感測總次數</span>
+        <strong id="totalCount">—</strong>
+        <small data-i18n="irSub">GPIO27 紅外線計次</small>
+      </article>
+      <article class="metric mode-m rise" style="--d:.32s">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+        <span class="metric-label" data-i18n="currentMode">目前模式</span>
+        <strong id="currentMode">—</strong>
+        <small id="sessionState"></small>
+      </article>
+    </section>
+
+    <section class="panel wide rise" style="--d:.36s" aria-label="Goal and trend">
+      <div class="goal-flex">
+        <div>
+          <h2 data-i18n="goalTitle">本次目標進度</h2>
+          <div class="ring-box" id="ringBox">
+            <svg viewBox="0 0 120 120" role="img" aria-label="Goal progress">
+              <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2dd4bf"/><stop offset=".6" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/>
+              </linearGradient></defs>
+              <circle class="ring-track" cx="60" cy="60" r="52"/>
+              <circle id="goalRing" cx="60" cy="60" r="52"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-pct" id="ringPct">—</span>
+              <span class="ring-sub" id="ringSub">—</span>
+            </div>
+          </div>
+          <div class="goal-ctl">
+            <button id="goalMinus" type="button" aria-label="Decrease goal">−</button>
+            <span class="goal-val"><span data-i18n="goalLabel">目標</span> <span id="goalVal">30</span> <span data-i18n="reps">次</span></span>
+            <button id="goalPlus" type="button" aria-label="Increase goal">＋</button>
+          </div>
+        </div>
+        <div class="trend-box">
+          <h2 data-i18n="trendTitle">訓練紀錄趨勢（近 10 次）</h2>
+          <div id="trendChart"></div>
+          <div class="legend">
+            <span><i style="background:#2dd4bf"></i><span data-i18n="light">輕力道</span></span>
+            <span><i style="background:#a78bfa"></i><span data-i18n="heavy">重力道</span></span>
+            <span data-i18n="trendSub">柱高為該次總次數</span>
+          </div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="statSessions">0</b><span data-i18n="statSessions">累計訓練次數</span></div>
+        <div class="stat"><b id="statReps">0</b><span data-i18n="statReps">累計總次數</span></div>
+        <div class="stat"><b id="statAvg">0</b><span data-i18n="statAvg">平均每次次數</span></div>
+        <div class="stat"><b id="statBest">0</b><span data-i18n="statBest">單次最佳</span></div>
+      </div>
+    </section>
+
+    <section class="panel rise" style="--d:.4s" aria-label="MQTT">
+      <div class="row">
+        <h2 data-i18n="mqttTitle">裝置配對（MQTT）</h2>
+        <button class="small" id="connectButton" type="button" data-i18n="connect">連線</button>
+      </div>
+      <p class="topic"><span id="connDot" class="status-dot"></span><span id="connStatus"></span></p>
+      <label>
+        <span data-i18n="pairCode">配對碼（須與裝置韌體 PAIR_CODE 相同）</span>
+        <input id="pairInput" type="text" autocomplete="off" spellcheck="false" placeholder="例如 wico-a1b2c3">
+      </label>
+      <div class="row" style="margin-top:12px">
+        <button class="small ghost" id="genButton" type="button" data-i18n="genCode">產生配對碼</button>
+        <button class="small ghost" id="demoButton" type="button"></button>
+      </div>
+      <p class="topic"><span data-i18n="broker">Broker</span>: <code>wss://broker.emqx.io:8084/mqtt</code></p>
+      <p class="topic"><span data-i18n="cmdTopic">指令主題</span>: <code id="commandTopic">—</code></p>
+      <p class="topic"><span data-i18n="statusTopic">狀態主題</span>: <code id="statusTopic">—</code></p>
+      <p class="topic" id="lastUpdate"></p>
+    </section>
+
+    <section class="panel rise" style="--d:.44s" aria-label="Records">
+      <div class="row">
+        <h2 data-i18n="records">訓練紀錄</h2>
+        <div class="row">
+          <button class="small" id="csvButton" type="button" data-i18n="exportCsv">匯出 CSV</button>
+          <button class="small danger" id="clearButton" type="button" data-i18n="clear">清除</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th data-i18n="colDate">日期時間</th>
+            <th data-i18n="colDuration">時長（秒）</th>
+            <th data-i18n="colLight">輕</th>
+            <th data-i18n="colHeavy">重</th>
+            <th data-i18n="colTotal">總次數</th>
+            <th data-i18n="colMode">模式</th>
+          </tr></thead>
+          <tbody id="recordBody"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="recordEmpty" data-i18n="noRecords">尚無紀錄。完成一次訓練後會自動存到這台裝置的瀏覽器（localStorage）。</p>
+    </section>
+  </div>
+
+  <section class="encouragement" id="encouragementPanel" hidden aria-live="polite">
+    <div class="badge" aria-hidden="true">W</div>
+    <div>
+      <h2 data-i18n="great">做得很好！</h2>
+      <p data-i18n="greatSub">本次復健訓練完成，繼續保持。</p>
+    </div>
+  </section>
+</main>
+
+<nav class="dock" aria-label="Quick actions">
+  <button class="primary" id="dockStart" type="button" data-i18n="start">開始</button>
+  <button class="secondary" id="dockFinish" type="button" data-i18n="finish">完成</button>
+</nav>
+
+<script>
+"use strict";
+const BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
+const RECORD_KEY = "wicoRecordsV1";
+const PAIR_KEY = "wicoPairCode";
+const GOAL_KEY = "wicoGoalReps";
+const ONLINE_WINDOW_MS = 3500; // 裝置韌體每 1 秒 publish 一次狀態
+const RING_C = 326.7;
+
+const I18N = {
+  zh: {
+    title: "雲端居家復健系統", credit: "整合版",
+    opTime: "訓練時間", start: "開始", finish: "完成",
+    forceTitle: "伺服馬達力道設定", lightForce: "輕力道", heavyForce: "重力道",
+    lightSub: "GPIO17 伺服馬達 10°", heavySub: "GPIO17 伺服馬達 40°",
+    gaugeSub: "伺服角度（GPIO17），以裝置回報力道為準",
+    lightCount: "輕力道次數", heavyCount: "重力道次數", totalCount: "紅外線感測總次數",
+    reps: "次", irSub: "GPIO27 紅外線計次", currentMode: "目前模式",
+    goalTitle: "本次目標進度", goalLabel: "目標",
+    trendTitle: "訓練紀錄趨勢（近 10 次）", trendSub: "柱高為該次總次數",
+    chartEmpty: "尚無紀錄，完成一次訓練後這裡會出現趨勢圖。",
+    statSessions: "累計訓練次數", statReps: "累計總次數", statAvg: "平均每次次數", statBest: "單次最佳",
+    mqttTitle: "裝置配對（MQTT）", connect: "連線", reconnect: "重新連線",
+    pairCode: "配對碼（須與裝置韌體 PAIR_CODE 相同）", genCode: "產生配對碼",
+    broker: "Broker", cmdTopic: "指令主題", statusTopic: "狀態主題",
+    records: "訓練紀錄", exportCsv: "匯出 CSV", clear: "清除",
+    colDate: "日期時間", colDuration: "時長（秒）", colLight: "輕", colHeavy: "重",
+    colTotal: "總次數", colMode: "模式",
+    noRecords: "尚無紀錄。完成一次訓練後會自動存到這台裝置的瀏覽器（localStorage）。",
+    great: "做得很好！", greatSub: "本次復健訓練完成，繼續保持。",
+    waiting: "真實模式：等待裝置回報中，尚未收到裝置數據（不顯示假數據）。請確認裝置已開機、配對碼相同。",
+    online: "真實模式：裝置已連線，數據來自裝置即時回報。",
+    demoBanner: "示範模式：以下為示範數據，不是真實裝置回報，也不會下發指令給裝置。",
+    enterDemo: "切換示範模式", exitDemo: "回到真實模式",
+    connIdle: "尚未連線", connConnecting: "連線中…", connConnected: "MQTT 已連線，等待裝置狀態…",
+    connDevice: "MQTT 已連線，裝置回報中", connClosed: "MQTT 已斷線", connError: "MQTT 連線錯誤",
+    connNoLib: "MQTT 程式庫載入失敗，請檢查網路後重新整理",
+    badCode: "配對碼需為 4–32 個英數字、- 或 _",
+    sessionRunning: "訓練進行中", sessionStopped: "訓練未開始", sessionUnknown: "等待裝置",
+    light: "輕力道", heavy: "重力道",
+    lastUpdate: "最後裝置回報：", real: "真實", demo: "示範",
+    confirmClear: "確定清除全部訓練紀錄？", noCsv: "尚無紀錄可匯出"
+  },
+  en: {
+    title: "Cloud Home Rehabilitation System", credit: "Integrated edition",
+    opTime: "Operation Time", start: "Start", finish: "Finish",
+    forceTitle: "Servo Force Control", lightForce: "Light Force", heavyForce: "Heavy Force",
+    lightSub: "GPIO17 Servo 10°", heavySub: "GPIO17 Servo 40°",
+    gaugeSub: "Servo angle (GPIO17), follows the force reported by the device",
+    lightCount: "Light Force Count", heavyCount: "Heavy Force Count", totalCount: "IR Sensor Total",
+    reps: "Repetitions", irSub: "GPIO27 IR counter", currentMode: "Current Mode",
+    goalTitle: "Session Goal Progress", goalLabel: "Goal",
+    trendTitle: "Training Trend (last 10 sessions)", trendSub: "Bar height = total reps",
+    chartEmpty: "No records yet. Finish a session and the trend chart will appear here.",
+    statSessions: "Total sessions", statReps: "Total reps", statAvg: "Avg reps / session", statBest: "Best session",
+    mqttTitle: "Device Pairing (MQTT)", connect: "Connect", reconnect: "Reconnect",
+    pairCode: "Pairing code (must match PAIR_CODE in the device firmware)", genCode: "Generate code",
+    broker: "Broker", cmdTopic: "Command topic", statusTopic: "Status topic",
+    records: "Training Records", exportCsv: "Export CSV", clear: "Clear",
+    colDate: "Date / Time", colDuration: "Duration (s)", colLight: "Light", colHeavy: "Heavy",
+    colTotal: "Total", colMode: "Mode",
+    noRecords: "No records yet. Finished sessions are saved in this browser (localStorage).",
+    great: "Excellent Work!", greatSub: "Your rehabilitation session is complete. Keep moving forward.",
+    waiting: "Real mode: waiting for the device. No device data received yet (no fake data shown). Check the device is on and the pairing code matches.",
+    online: "Real mode: device online. Data comes from live device reports.",
+    demoBanner: "Demo mode: the numbers below are demo data, not real device reports. No commands are sent to any device.",
+    enterDemo: "Switch to demo mode", exitDemo: "Back to real mode",
+    connIdle: "Not connected", connConnecting: "Connecting…", connConnected: "MQTT connected, waiting for device status…",
+    connDevice: "MQTT connected, device reporting", connClosed: "MQTT disconnected", connError: "MQTT connection error",
+    connNoLib: "MQTT library failed to load. Check your network and reload.",
+    badCode: "Pairing code must be 4–32 letters, digits, - or _",
+    sessionRunning: "Session running", sessionStopped: "Session stopped", sessionUnknown: "Waiting for device",
+    light: "Light", heavy: "Heavy",
+    lastUpdate: "Last device report: ", real: "Real", demo: "Demo",
+    confirmClear: "Clear all training records?", noCsv: "No records to export"
+  }
+};
+
+const state = {
+  lang: "zh", demo: false, client: null, mqttConnected: false,
+  deviceOnline: false, lastStatusAt: 0, running: false,
+  startTime: 0, elapsedMs: 0, timerHandle: null, demoHandle: null,
+  counts: null, force: null, sessionActive: null,
+  goal: Math.min(200, Math.max(10, Number(localStorage.getItem(GOAL_KEY)) || 30)),
+  prevCounts: null, recordSig: ""
+};
+const $ = (id) => document.querySelector(id);
+const el = {
+  banner: $("#modeBanner"), bannerText: $("#bannerText"), timer: $("#timerDisplay"),
+  start: $("#startButton"), finish: $("#finishButton"),
+  dockStart: $("#dockStart"), dockFinish: $("#dockFinish"),
+  lightBtn: $("#lightButton"), heavyBtn: $("#heavyButton"),
+  lightCount: $("#lightCount"), heavyCount: $("#heavyCount"), totalCount: $("#totalCount"),
+  currentMode: $("#currentMode"), sessionState: $("#sessionState"),
+  needle: $("#servoNeedle"), gaugeRead: $("#gaugeRead"),
+  ring: $("#goalRing"), ringBox: $("#ringBox"), ringPct: $("#ringPct"), ringSub: $("#ringSub"),
+  goalVal: $("#goalVal"), trend: $("#trendChart"),
+  statSessions: $("#statSessions"), statReps: $("#statReps"), statAvg: $("#statAvg"), statBest: $("#statBest"),
+  connect: $("#connectButton"), pair: $("#pairInput"), gen: $("#genButton"), demo: $("#demoButton"),
+  cmdTopic: $("#commandTopic"), statusTopic: $("#statusTopic"),
+  connDot: $("#connDot"), connStatus: $("#connStatus"), lastUpdate: $("#lastUpdate"),
+  encouragement: $("#encouragementPanel"), recordBody: $("#recordBody"), recordEmpty: $("#recordEmpty")
+};
+const t = () => I18N[state.lang];
+
+function validCode(code) { return /^[A-Za-z0-9_-]{4,32}$/.test(code); }
+function topics() {
+  const code = el.pair.value.trim();
+  return validCode(code)
+    ? { command: "wico/" + code + "/cmd", status: "wico/" + code + "/status" }
+    : { command: "—", status: "—" };
+}
+function formatTime(ms) {
+  const tenths = Math.floor(ms / 100);
+  const m = Math.floor(tenths / 600), s = Math.floor((tenths % 600) / 10), d = tenths % 10;
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") + "." + d;
+}
+function renderTimer() {
+  el.timer.textContent = formatTime(state.running ? Date.now() - state.startTime : state.elapsedMs);
+}
+function controlsEnabled() { return state.demo || state.deviceOnline; }
+
+/* 計次跳動：數字增加時彈跳 + 卡片閃光 + 浮動 +N */
+function setCount(node, value, prev) {
+  node.textContent = value === null ? "—" : value;
+  if (value !== null && prev !== null && prev !== undefined && value > prev) {
+    node.classList.remove("pop"); void node.offsetWidth; node.classList.add("pop");
+    const card = node.closest(".metric");
+    if (card) {
+      card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+      const plus = document.createElement("span");
+      plus.className = "float-plus";
+      plus.textContent = "+" + (value - prev);
+      card.appendChild(plus);
+      setTimeout(() => plus.remove(), 950);
+    }
+  }
+}
+
+function renderGoal() {
+  const total = state.counts ? state.counts.total : null;
+  el.goalVal.textContent = state.goal;
+  if (total === null) {
+    el.ring.style.strokeDashoffset = RING_C;
+    el.ringPct.textContent = "—";
+    el.ringSub.textContent = "— / " + state.goal;
+    el.ringBox.classList.remove("done");
+    return;
+  }
+  const ratio = Math.min(1, total / state.goal);
+  el.ring.style.strokeDashoffset = (RING_C * (1 - ratio)).toFixed(1);
+  el.ringPct.textContent = Math.round((total / state.goal) * 100) + "%";
+  el.ringSub.textContent = total + " / " + state.goal;
+  el.ringBox.classList.toggle("done", total >= state.goal);
+}
+
+function render() {
+  const s = t();
+  document.documentElement.lang = state.lang === "zh" ? "zh-Hant-TW" : "en";
+  document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = s[n.dataset.i18n] || n.textContent; });
+  $("#langZh").classList.toggle("active", state.lang === "zh");
+  $("#langEn").classList.toggle("active", state.lang === "en");
+  el.demo.textContent = state.demo ? s.exitDemo : s.enterDemo;
+  el.connect.textContent = state.mqttConnected ? s.reconnect : s.connect;
+  document.body.classList.toggle("running", state.running);
+
+  el.banner.classList.toggle("demo", state.demo);
+  el.banner.classList.toggle("ok", !state.demo && state.deviceOnline);
+  el.bannerText.textContent = state.demo ? s.demoBanner : state.deviceOnline ? s.online : s.waiting;
+
+  const prev = state.prevCounts;
+  setCount(el.lightCount, state.counts ? state.counts.light : null, prev ? prev.light : null);
+  setCount(el.heavyCount, state.counts ? state.counts.heavy : null, prev ? prev.heavy : null);
+  setCount(el.totalCount, state.counts ? state.counts.total : null, prev ? prev.total : null);
+  state.prevCounts = state.counts ? { ...state.counts } : null;
+
+  el.currentMode.textContent = state.force ? s[state.force] : "—";
+  el.sessionState.textContent = state.sessionActive === null ? s.sessionUnknown
+    : state.sessionActive ? s.sessionRunning : s.sessionStopped;
+  el.lightBtn.classList.toggle("selected", state.force === "light");
+  el.heavyBtn.classList.toggle("selected", state.force === "heavy");
+  /* 伺服儀表指針：輕 10° → 左、重 40° → 右、無數據 → 左端待機 */
+  el.needle.style.transform = "rotate(" + (state.force === "heavy" ? 46 : -46) + "deg)";
+  el.gaugeRead.textContent = state.force ? (state.force === "heavy" ? "40°" : "10°") : "—";
+  renderGoal();
+
+  const enabled = controlsEnabled();
+  el.start.disabled = !enabled || state.running;
+  el.finish.disabled = !enabled || !state.running;
+  el.dockStart.disabled = el.start.disabled;
+  el.dockFinish.disabled = el.finish.disabled;
+  el.lightBtn.disabled = !enabled;
+  el.heavyBtn.disabled = !enabled;
+
+  const tp = topics();
+  el.cmdTopic.textContent = tp.command;
+  el.statusTopic.textContent = tp.status;
+  el.connDot.className = "status-dot" + (state.deviceOnline ? " on" : state.mqttConnected ? " wait" : "");
+  el.connStatus.textContent = state.deviceOnline ? s.connDevice
+    : state.mqttConnected ? s.connConnected : el.connStatus.dataset.msg || s.connIdle;
+  el.lastUpdate.textContent = state.lastStatusAt && !state.demo
+    ? s.lastUpdate + new Date(state.lastStatusAt).toLocaleTimeString() : "";
+  renderRecords();
+}
+
+/* ---------- 訓練紀錄 / 趨勢圖 / 統計 ---------- */
+function loadRecords() {
+  try { const r = JSON.parse(localStorage.getItem(RECORD_KEY) || "[]"); return Array.isArray(r) ? r : []; }
+  catch { return []; }
+}
+function saveRecord(rec) {
+  const records = loadRecords();
+  records.unshift(rec);
+  localStorage.setItem(RECORD_KEY, JSON.stringify(records.slice(0, 500)));
+}
+function renderTrend(records) {
+  const s = t();
+  if (!records.length) {
+    el.trend.innerHTML = "<div class=\"chart-empty\">" + s.chartEmpty + "</div>";
+    return;
+  }
+  const data = records.slice(0, 10).reverse(); // 舊 → 新
+  const W = 640, H = 216, padL = 34, padB = 30, padT = 22;
+  const max = Math.max(10, ...data.map((r) => r.total));
+  const plotW = W - padL - 12, plotH = H - padT - padB;
+  const slot = plotW / data.length, barW = Math.min(44, slot * 0.58);
+  let svg = "<svg viewBox=\"0 0 " + W + " " + H + "\" role=\"img\" aria-label=\"Trend\">";
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + plotH - (plotH * i) / 4;
+    svg += "<line x1=\"" + padL + "\" y1=\"" + y + "\" x2=\"" + (W - 12) + "\" y2=\"" + y +
+      "\" stroke=\"rgba(148,197,190,.14)\" stroke-dasharray=\"3 5\"/>" +
+      "<text x=\"" + (padL - 7) + "\" y=\"" + (y + 4) + "\" font-size=\"11\" fill=\"#93b3ad\" text-anchor=\"end\">" +
+      Math.round((max * i) / 4) + "</text>";
+  }
+  data.forEach((r, i) => {
+    const x = padL + slot * i + (slot - barW) / 2;
+    const lh = (r.light / max) * plotH, hh = (r.heavy / max) * plotH;
+    const base = padT + plotH, delay = (i * 0.06).toFixed(2);
+    if (lh > 0) svg += "<rect class=\"bar\" style=\"animation-delay:" + delay + "s\" x=\"" + x + "\" y=\"" + (base - lh) +
+      "\" width=\"" + barW + "\" height=\"" + lh + "\" rx=\"5\" fill=\"#2dd4bf\"/>";
+    if (hh > 0) svg += "<rect class=\"bar\" style=\"animation-delay:" + delay + "s\" x=\"" + x + "\" y=\"" + (base - lh - hh) +
+      "\" width=\"" + barW + "\" height=\"" + hh + "\" rx=\"5\" fill=\"#a78bfa\"/>";
+    const d = new Date(r.at);
+    svg += "<text x=\"" + (x + barW / 2) + "\" y=\"" + (base - lh - hh - 7) +
+      "\" font-size=\"12\" font-weight=\"800\" fill=\"#eaf7f4\" text-anchor=\"middle\">" + r.total + "</text>" +
+      "<text x=\"" + (x + barW / 2) + "\" y=\"" + (H - 9) + "\" font-size=\"11\" fill=\"#93b3ad\" text-anchor=\"middle\">" +
+      (d.getMonth() + 1) + "/" + d.getDate() + "</text>";
+  });
+  el.trend.innerHTML = svg + "</svg>";
+}
+function renderRecords() {
+  const records = loadRecords(), s = t();
+  const sig = state.lang + "|" + records.length + "|" + (records[0] ? records[0].at : "");
+  if (sig === state.recordSig) return; // 避免每次 render 重播圖表動畫
+  state.recordSig = sig;
+  el.recordEmpty.style.display = records.length ? "none" : "";
+  const maxTotal = Math.max(1, ...records.map((r) => r.total));
+  el.recordBody.innerHTML = records.map((r) =>
+    "<tr><td>" + new Date(r.at).toLocaleString(state.lang === "zh" ? "zh-TW" : "en-US") + "</td>" +
+    "<td>" + r.durationSec + "</td><td>" + r.light + "</td><td>" + r.heavy + "</td>" +
+    "<td class=\"total-cell\">" + r.total +
+    "<span class=\"mini-bar\"><i style=\"width:" + Math.round((r.total / maxTotal) * 100) + "%\"></i></span></td>" +
+    "<td><span class=\"mode-tag" + (r.mode === "demo" ? " demo" : "") + "\">" +
+    (r.mode === "demo" ? s.demo : s.real) + "</span></td></tr>"
+  ).join("");
+  const totalReps = records.reduce((sum, r) => sum + r.total, 0);
+  el.statSessions.textContent = records.length;
+  el.statReps.textContent = totalReps;
+  el.statAvg.textContent = records.length ? Math.round((totalReps / records.length) * 10) / 10 : 0;
+  el.statBest.textContent = records.length ? maxTotal : 0;
+  renderTrend(records);
+}
+$("#csvButton").addEventListener("click", () => {
+  const records = loadRecords();
+  if (!records.length) { alert(t().noCsv); return; }
+  const head = "datetime,duration_sec,light_count,heavy_count,total_count,mode";
+  const rows = records.map((r) => [r.at, r.durationSec, r.light, r.heavy, r.total, r.mode].join(","));
+  const blob = new Blob(["\uFEFF" + head + "\n" + rows.join("\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "wico-training-records.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+$("#clearButton").addEventListener("click", () => {
+  if (confirm(t().confirmClear)) { localStorage.removeItem(RECORD_KEY); state.recordSig = ""; render(); }
+});
+$("#goalMinus").addEventListener("click", () => {
+  state.goal = Math.max(10, state.goal - 10);
+  localStorage.setItem(GOAL_KEY, state.goal); renderGoal();
+});
+$("#goalPlus").addEventListener("click", () => {
+  state.goal = Math.min(200, state.goal + 10);
+  localStorage.setItem(GOAL_KEY, state.goal); renderGoal();
+});
+
+/* ---------- MQTT（真實模式） ---------- */
+function setConnMsg(msg) { el.connStatus.dataset.msg = msg; render(); }
+function publishCommand(command) {
+  if (state.demo || !state.client || !state.mqttConnected) return false;
+  state.client.publish(topics().command, command, { qos: 0, retain: false });
+  return true;
+}
+function handleStatus(message) {
+  let data;
+  try { data = JSON.parse(message); } catch { return; }
+  const light = Number(data.lightCount || 0), heavy = Number(data.heavyCount || 0);
+  if (!state.demo) {
+    state.counts = { light, heavy, total: Number(data.totalCount ?? light + heavy) };
+    state.force = data.force === "heavy" ? "heavy" : "light";
+    state.sessionActive = Boolean(data.sessionActive);
+  }
+  state.lastStatusAt = Date.now();
+  state.deviceOnline = true;
+  render();
+}
+function connectMqtt() {
+  const code = el.pair.value.trim();
+  if (!validCode(code)) { alert(t().badCode); return; }
+  localStorage.setItem(PAIR_KEY, code);
+  if (!window.mqtt) { setConnMsg(t().connNoLib); return; }
+  if (state.client) { state.client.end(true); state.client = null; }
+  state.mqttConnected = false; state.deviceOnline = false; state.lastStatusAt = 0;
+  if (!state.demo) { state.counts = null; state.force = null; state.sessionActive = null; }
+  setConnMsg(t().connConnecting);
+  const tp = topics();
+  state.client = mqtt.connect(BROKER_URL, {
+    clientId: "wico_web_" + Math.random().toString(16).slice(2),
+    clean: true, connectTimeout: 5000, reconnectPeriod: 3000
+  });
+  state.client.on("connect", () => {
+    state.mqttConnected = true;
+    el.connStatus.dataset.msg = "";
+    state.client.subscribe(tp.status);
+    publishCommand("STATUS");
+    render();
+  });
+  state.client.on("reconnect", () => { state.mqttConnected = false; setConnMsg(t().connConnecting); });
+  state.client.on("close", () => { state.mqttConnected = false; state.deviceOnline = false; setConnMsg(t().connClosed); });
+  state.client.on("error", () => setConnMsg(t().connError));
+  state.client.on("message", (_topic, payload) => handleStatus(payload.toString()));
+}
+// 裝置逾時未回報 → 回到等待狀態，不保留舊數字冒充即時數據
+setInterval(() => {
+  if (state.deviceOnline && Date.now() - state.lastStatusAt > ONLINE_WINDOW_MS) {
+    state.deviceOnline = false;
+    if (!state.demo) { state.counts = null; state.force = null; state.sessionActive = null; }
+    render();
+  }
+}, 1000);
+
+/* ---------- 示範模式（明確標示，不連裝置） ---------- */
+function setDemo(on) {
+  state.demo = on;
+  stopSession(false);
+  state.counts = on ? { light: 0, heavy: 0, total: 0 } : null;
+  state.force = on ? "light" : null;
+  state.sessionActive = on ? false : null;
+  el.encouragement.hidden = true;
+  render();
+}
+function demoTick() {
+  if (!state.demo || !state.running) return;
+  if (state.force === "heavy") state.counts.heavy++; else state.counts.light++;
+  state.counts.total = state.counts.light + state.counts.heavy;
+  render();
+}
+
+/* ---------- 訓練流程 ---------- */
+function startSession() {
+  state.running = true; state.elapsedMs = 0; state.startTime = Date.now();
+  state.sessionActive = true;
+  el.encouragement.hidden = true;
+  clearInterval(state.timerHandle);
+  state.timerHandle = setInterval(renderTimer, 100);
+  renderTimer();
+  if (state.demo) {
+    state.counts = { light: 0, heavy: 0, total: 0 };
+    clearInterval(state.demoHandle);
+    state.demoHandle = setInterval(demoTick, 1600);
+  } else {
+    publishCommand("START"); // 裝置端歸零計數，數字以裝置回報為準
+  }
+  render();
+}
+function stopSession(save) {
+  if (state.running) state.elapsedMs = Date.now() - state.startTime;
+  const wasRunning = state.running;
+  state.running = false;
+  clearInterval(state.timerHandle);
+  clearInterval(state.demoHandle);
+  renderTimer();
+  if (save && wasRunning && state.counts) {
+    saveRecord({
+      at: new Date().toISOString(),
+      durationSec: Math.round(state.elapsedMs / 100) / 10,
+      light: state.counts.light, heavy: state.counts.heavy, total: state.counts.total,
+      mode: state.demo ? "demo" : "real"
+    });
+    state.recordSig = ""; // 強制重繪紀錄/趨勢/統計
+  }
+}
+el.start.addEventListener("click", startSession);
+el.finish.addEventListener("click", () => {
+  if (!state.demo) publishCommand("FINISH");
+  state.sessionActive = false;
+  stopSession(true);
+  el.encouragement.hidden = false;
+  render();
+  el.encouragement.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+el.dockStart.addEventListener("click", () => el.start.click());
+el.dockFinish.addEventListener("click", () => el.finish.click());
+el.lightBtn.addEventListener("click", () => {
+  if (state.demo) { state.force = "light"; render(); }
+  else publishCommand("LIGHT"); // 力道以裝置回報的 force 為準，不先行假設成功
+});
+el.heavyBtn.addEventListener("click", () => {
+  if (state.demo) { state.force = "heavy"; render(); }
+  else publishCommand("HEAVY");
+});
+
+/* ---------- 配對碼 / 語言 ---------- */
+el.connect.addEventListener("click", connectMqtt);
+el.pair.addEventListener("input", render);
+el.gen.addEventListener("click", () => {
+  el.pair.value = "wico-" + Math.random().toString(36).slice(2, 8);
+  render();
+});
+el.demo.addEventListener("click", () => setDemo(!state.demo));
+$("#langZh").addEventListener("click", () => { state.lang = "zh"; render(); });
+$("#langEn").addEventListener("click", () => { state.lang = "en"; render(); });
+
+window.addEventListener("load", () => {
+  el.pair.value = localStorage.getItem(PAIR_KEY) || "";
+  render(); // 繁中預設、真實模式預設：等待裝置，不顯示假數據
+  if (validCode(el.pair.value.trim())) connectMqtt();
+});
+</script>
+</body>
+</html>
