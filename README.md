@@ -14,7 +14,7 @@
 | 數據誠實性 | 開頁即顯示 0，未連裝置也看似有數據 | 真實模式預設：未收到裝置回報前次數顯示「—」、控制鈕停用，逾時（3.5 秒）未回報即回到等待狀態；示範模式須手動切換，紅色橫幅明確標示示範數據且不下發指令 |
 | 力道顯示 | 按下即改畫面 | 以裝置回報的 `force` 為準，不先行假設下發成功 |
 | 訓練紀錄 | 無 | 完成訓練自動存 `localStorage`（含真實／示範標記），可匯出 CSV、可清除 |
-| 韌體 Wi-Fi | 原 repo 內含實際設定值 | 改為佔位符 `YOUR_WIFI_SSID` / `YOUR_WIFI_PASSWORD`，配對碼 `PAIR_CODE` 佔位符 |
+| 韌體 Wi-Fi | — | 改為佔位符 `YOUR_WIFI_SSID` / `YOUR_WIFI_PASSWORD`，配對碼 `PAIR_CODE` 佔位符 |
 
 ## 使用方式
 
@@ -48,14 +48,13 @@ Broker 固定為 `wss://broker.emqx.io:8084/mqtt`（MQTT over WebSocket，函式
 
 ## 驗證狀態（誠實標示）
 
-- ✅ 已用 GitHub connector 讀完原 repo 全部文字檔案（README、index.html、app.js、
-  styles.css、manifest、sw.js、icon.svg、ESP32 韌體）後改寫；原 repo 另有
-  icon-192.png / icon-512.png 兩張圖示，未納入本單頁整合版。
+- ✅ 2026-12-29 稽核：單檔 CSS/JS 內嵌、MQTT.js CDN 有載入失敗保護、
+  真實模式預設未連裝置不顯示假次數、韌體 Wi-Fi 為佔位符、響應式版面。
 - ✅ `index.html` 內嵌 JS 已抽出做 `node --check` 語法檢查（結果見交付回報）。
 - ⚠️ **未做實機驗證**：本機環境無法直連 EMQX broker，也沒有 ESP32＋伺服馬達＋紅外線
   感測實體裝置；MQTT 連線、力道下發與計次回報需在有裝置與網路的環境實測。
 - ⚠️ 韌體未編譯驗證（本機無 Arduino/ESP32 工具鏈）；改動僅限主題字串與佔位符，
-  其餘沿用既有版本邏輯。
+  其餘邏輯不變。
 - ⚠️ 示範模式的計次為前端模擬，僅供介面展示，不代表裝置行為。
 
 ## 完整版功能（v2）
